@@ -182,6 +182,19 @@ const db = {
       return false;
     }
   },
+  async deleteGroup(code) {
+    if (!supabase) {
+      try { localStorage.removeItem(`group:${code}`); return true; } catch { return false; }
+    }
+    try {
+      const { error } = await supabase.from("groups").delete().eq("code", code);
+      if (error) { console.error("deleteGroup", error); return false; }
+      return true;
+    } catch (e) {
+      console.error("deleteGroup exception", e);
+      return false;
+    }
+  },
   
   // ── Lista de grupos do usuário (sempre local: o índice de "meus códigos") ──
   async getMyGroupCodes() {
@@ -872,6 +885,7 @@ function GroupView({ code, userName, onBack, t }) {
   
   const me = group?.members?.find(m => m.name.toLowerCase() === userName.toLowerCase());
   const palette = group ? getPalette(group.tracker.colorId) : PALETTE[0];
+  const isAdmin = group?.createdBy?.toLowerCase() === userName.toLowerCase();
   
   const toggleCheck = async (habitId) => {
     if (!me || !group) return;
@@ -895,6 +909,29 @@ function GroupView({ code, userName, onBack, t }) {
     setComment("");
   };
   
+  const leaveGroup = async () => {
+    if (!me || !group) return;
+    if (isAdmin) {
+      alert("Você é o admin deste grupo. Para sair, exclua o grupo ou peça pra outra pessoa criar um novo.");
+      return;
+    }
+    if (!confirm(`Sair do grupo "${group.name}"?\n\nSeu histórico permanece visível pros outros membros, mas você não verá mais este grupo.`)) return;
+    const updated = JSON.parse(JSON.stringify(group));
+    updated.members = updated.members.filter(m => m.id !== me.id);
+    await db.setGroup(code, updated);
+    await db.removeMyGroupCode(code);
+    onBack();
+  };
+  
+  const deleteGroupAction = async () => {
+    if (!isAdmin || !group) return;
+    if (!confirm(`Excluir o grupo "${group.name}" permanentemente?\n\nEsta ação não pode ser desfeita. Todos os membros perderão acesso aos dados do grupo.`)) return;
+    if (!confirm("Tem certeza absoluta? Última chance de cancelar.")) return;
+    await db.deleteGroup(code);
+    await db.removeMyGroupCode(code);
+    onBack();
+  };
+  
   if (loading) return (
     <div style={{ ...centerStyle, background: t.bg, color: t.text }}>
       <div style={{ width: 28, height: 28, border: `3px solid ${t.surface3}`,
@@ -904,9 +941,15 @@ function GroupView({ code, userName, onBack, t }) {
   );
   
   if (!group) return (
-    <div style={{ ...centerStyle, background: t.bg, color: t.text }}>
-      <p style={{ color: t.textMuted, marginBottom: 16 }}>Grupo não encontrado.</p>
-      <button onClick={onBack} style={secondaryBtn(t)}>← Voltar</button>
+    <div style={{ ...centerStyle, background: t.bg, color: t.text, padding: 24, textAlign: "center" }}>
+      <div style={{ fontSize: 36, marginBottom: 12 }}>🚪</div>
+      <p style={{ color: t.text, marginBottom: 6, fontSize: 17, fontWeight: 700 }}>Grupo não disponível</p>
+      <p style={{ color: t.textMuted, marginBottom: 24, fontSize: 14, maxWidth: 320 }}>
+        O grupo pode ter sido excluído pelo admin ou o código está incorreto.
+      </p>
+      <button onClick={async () => { await db.removeMyGroupCode(code); onBack(); }} style={secondaryBtn(t)}>
+        ← Voltar
+      </button>
     </div>
   );
   
@@ -1025,6 +1068,14 @@ function GroupView({ code, userName, onBack, t }) {
                   <div style={{ fontWeight: 700, fontSize: 15 }}>
                     {member.name}
                     {isMe && <span style={{ color: t.accent, fontSize: 12, marginLeft: 6, fontWeight: 500 }}>· você</span>}
+                    {member.name.toLowerCase() === group.createdBy?.toLowerCase() && (
+                      <span style={{
+                        marginLeft: 6, fontSize: 10, fontWeight: 700,
+                        padding: "2px 6px", borderRadius: 5,
+                        background: `${t.accent}22`, color: t.accent,
+                        letterSpacing: "0.04em", textTransform: "uppercase",
+                      }}>admin</span>
+                    )}
                   </div>
                   <div style={{ fontSize: 12, color: t.textMuted, marginTop: 1 }}>
                     Hoje: {doneToday}/{tracker.habits.length}
@@ -1090,6 +1141,44 @@ function GroupView({ code, userName, onBack, t }) {
               fontWeight: 700, cursor: "pointer", fontFamily: "inherit",
             }}>→</button>
           </div>
+        </div>
+        
+        {/* Zona de perigo — sair / excluir */}
+        <div style={{
+          marginTop: 32, padding: "20px 0 8px",
+          borderTop: `1px solid ${t.border}`,
+        }}>
+          <div style={{
+            fontSize: 11, fontWeight: 600, color: t.textDim,
+            letterSpacing: "0.06em", textTransform: "uppercase",
+            marginBottom: 12, textAlign: "center",
+          }}>
+            {isAdmin ? "Você é o admin deste grupo" : "Membro desde " + (me?.joinedAt ? fmtNice(me.joinedAt) : "")}
+          </div>
+          
+          {isAdmin ? (
+            <button onClick={deleteGroupAction} style={{
+              width: "100%", padding: "13px 20px", borderRadius: 12,
+              background: "transparent",
+              color: t.danger,
+              border: `1px solid ${t.danger}44`,
+              fontSize: 14, fontWeight: 600, cursor: "pointer",
+              fontFamily: "inherit", transition: "all 0.18s",
+            }}>
+              Excluir grupo permanentemente
+            </button>
+          ) : (
+            <button onClick={leaveGroup} style={{
+              width: "100%", padding: "13px 20px", borderRadius: 12,
+              background: "transparent",
+              color: t.danger,
+              border: `1px solid ${t.danger}44`,
+              fontSize: 14, fontWeight: 600, cursor: "pointer",
+              fontFamily: "inherit", transition: "all 0.18s",
+            }}>
+              Sair do grupo
+            </button>
+          )}
         </div>
       </div>
     </div>
